@@ -1,0 +1,70 @@
+// Prisma schema — defines your Postgres tables.
+// After editing this file, run: npx prisma migrate dev --name init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// One row per Discord interaction (slash command invocation).
+// The `id` is Discord's own interaction id — using it as the primary key
+// is what gives us free, bulletproof deduplication: if Discord (or a replay
+// attack) sends the same interaction twice, the second insert just fails
+// and we serve the already-computed result instead of doing the work twice.
+model Interaction {
+  id            String   @id // Discord interaction.id
+  guildId       String
+  channelId     String?
+  userId        String
+  username      String?
+  commandName   String
+  optionsJson   Json? // raw options Discord sent (e.g. the /report text)
+  status        String   @default("received") // received -> processed | failed
+  responseText  String? // what we replied to the user with
+  responseSent  Boolean  @default(false)
+  mirrorSent    Boolean  @default(false)
+  mirrorError   String?
+  errorMessage  String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([guildId])
+  @@index([createdAt])
+}
+
+// Per-server, per-command configuration, editable from the dashboard.
+// This is what makes command behavior configurable instead of hardcoded.
+model CommandConfig {
+  id          String   @id @default(cuid())
+  guildId     String
+  commandName String
+  // Simple rule config, kept generic on purpose so the dashboard can edit
+  // it without a schema change. Example shape for "report":
+  // { "flagKeyword": "urgent", "flagLabel": "High priority" }
+  ruleJson    Json     @default("{}")
+  updatedAt   DateTime @updatedAt
+
+  @@unique([guildId, commandName])
+}
+
+// A connected Discord server (added when an admin links it from the dashboard).
+model ConnectedGuild {
+  id                String   @id @default(cuid())
+  guildId           String   @unique
+  guildName         String?
+  mirrorWebhookUrl  String? // Slack or 2nd-Discord-channel webhook — secret, DB-only
+  primaryChannelId  String?
+  createdAt         DateTime @default(now())
+}
+
+// Admin dashboard login. Password is stored hashed (bcrypt), never plaintext.
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+}
